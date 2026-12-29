@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 fun TikTokScraperWebView(
     username: String,
     onComment: (String, String) -> Unit,
+    onGift: (String, String, Int) -> Unit = { _, _, _ -> },
     onLog: (String) -> Unit
 ) {
     if (username.isBlank() || username == "@username") return
@@ -44,6 +45,13 @@ fun TikTokScraperWebView(
                     fun sendComment(user: String, text: String) {
                         CoroutineScope(Dispatchers.Main).launch {
                             onComment(user, text)
+                        }
+                    }
+
+                    @JavascriptInterface
+                    fun sendGift(user: String, giftName: String, tokens: Int) {
+                        CoroutineScope(Dispatchers.Main).launch {
+                            onGift(user, giftName, tokens)
                         }
                     }
                     
@@ -70,33 +78,25 @@ fun TikTokScraperWebView(
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
-                        onLog("Página de TikTok Live cargada. Inyectando scraper JS...")
+                        onLog("Página de TikTok Live cargada. Inyectando scraper JS con detector de Regalos y Tokens...")
                         
-                        // Inject advanced, multi-selector robust JS observer
+                        // Inject advanced, multi-selector robust JS observer with Gift & Token parser
                         val js = """
                             (function() {
-                                TikTokBridge.sendLog("Iniciando observador de chat avanzado...");
+                                TikTokBridge.sendLog("Iniciando observador de chat y regalos avanzado...");
                                 var processedMessages = new Set();
-                                
-                                // Periodically log structural diagnostic info to the app console
-                                setTimeout(function() {
-                                    try {
-                                        var divs = document.querySelectorAll('div').length;
-                                        TikTokBridge.sendLog("[Scraper JS] Inicializado. Elementos div en página: " + divs);
-                                    } catch(e) {}
-                                }, 4000);
                                 
                                 setInterval(function() {
                                     try {
                                         var chatMessages = [];
                                         
-                                        // Selector Fallback 1: data-e2e chat-message
-                                        var e2eList = document.querySelectorAll('[data-e2e="chat-message"]');
+                                        // 1. Selector Fallback: data-e2e chat-message or gift-message
+                                        var e2eList = document.querySelectorAll('[data-e2e="chat-message"], [data-e2e="gift-message"]');
                                         if (e2eList && e2eList.length > 0) {
                                             chatMessages = Array.from(e2eList);
                                         }
                                         
-                                        // Selector Fallback 2: Common TikTok webcast container classes
+                                        // 2. Selector Fallback: Common TikTok webcast container classes
                                         if (chatMessages.length === 0) {
                                             var webcastList = document.querySelectorAll('div[class*="webcast-chatroom___item"], div[class*="ChatroomItem"], div[class*="ChatMessage"], div[class*="MessageContainer"], div[class*="webcast-chatroom___message"]');
                                             if (webcastList && webcastList.length > 0) {
@@ -104,13 +104,13 @@ fun TikTokScraperWebView(
                                             }
                                         }
                                         
-                                        // Selector Fallback 3: Inner elements inside ChatRoom
+                                        // 3. Selector Fallback: Inner elements inside ChatRoom
                                         if (chatMessages.length === 0) {
                                             var chatContainer = document.querySelector('[data-e2e="chat-room"], div[class*="ChatroomContainer"], div[class*="ChatRoom"]');
                                             if (chatContainer) {
                                                 var pDivs = chatContainer.querySelectorAll('div');
                                                 chatMessages = Array.from(pDivs).filter(function(el) {
-                                                    return el.textContent.includes(':') && el.textContent.length > 4 && el.textContent.length < 250;
+                                                    return el.textContent.includes(':') || el.textContent.includes('envió') || el.textContent.includes('sent');
                                                 });
                                             }
                                         }
@@ -120,6 +120,22 @@ fun TikTokScraperWebView(
                                                 var msgNode = chatMessages[i];
                                                 var user = "";
                                                 var text = "";
+                                                var raw = msgNode.innerText || msgNode.textContent || "";
+                                                
+                                                // Check for Gift patterns
+                                                var isGift = false;
+                                                var detectedGift = "Regalo Cósmico";
+                                                var tokens = 1;
+                                                
+                                                if (raw.toLowerCase().includes("envió") || raw.toLowerCase().includes("sent") || raw.toLowerCase().includes("ha regalado") || raw.toLowerCase().includes("gift")) {
+                                                    isGift = true;
+                                                    if (raw.toLowerCase().includes("rosa") || raw.toLowerCase().includes("rose")) { detectedGift = "Rosa 🌹"; tokens = 1; }
+                                                    else if (raw.toLowerCase().includes("corazón") || raw.toLowerCase().includes("heart")) { detectedGift = "Corazón ❤️"; tokens = 5; }
+                                                    else if (raw.toLowerCase().includes("donut") || raw.toLowerCase().includes("dona")) { detectedGift = "Donut 🍩"; tokens = 30; }
+                                                    else if (raw.toLowerCase().includes("pesas") || raw.toLowerCase().includes("weights")) { detectedGift = "Pesas 🏋️"; tokens = 10; }
+                                                    else if (raw.toLowerCase().includes("galaxia") || raw.toLowerCase().includes("galaxy")) { detectedGift = "Galaxia 🌌"; tokens = 1000; }
+                                                    else if (raw.toLowerCase().includes("diamante") || raw.toLowerCase().includes("diamond") || raw.toLowerCase().includes("león")) { detectedGift = "Diamante 💎"; tokens = 500; }
+                                                }
                                                 
                                                 // Extraction Strategy A: data-e2e / classes
                                                 var userNode = msgNode.querySelector('[data-e2e="comment-username"], span[class*="UserNickname"], span[class*="nickname"], span[class*="username"], a[href*="/@"]');
@@ -129,43 +145,44 @@ fun TikTokScraperWebView(
                                                     user = userNode.innerText || userNode.textContent || "";
                                                     text = textNode.innerText || textNode.textContent || "";
                                                 } else {
-                                                    // Extraction Strategy B: spans
                                                     var spans = msgNode.querySelectorAll('span');
                                                     if (spans.length >= 2) {
                                                         user = spans[0].innerText || spans[0].textContent || "";
                                                         text = spans[spans.length - 1].innerText || spans[spans.length - 1].textContent || "";
                                                     } else {
-                                                        // Extraction Strategy C: Colon splitter
-                                                        var rawText = msgNode.textContent || msgNode.innerText || "";
-                                                        var colonIdx = rawText.indexOf(':');
+                                                        var colonIdx = raw.indexOf(':');
                                                         if (colonIdx > 0) {
-                                                            user = rawText.substring(0, colonIdx);
-                                                            text = rawText.substring(colonIdx + 1);
+                                                            user = raw.substring(0, colonIdx);
+                                                            text = raw.substring(colonIdx + 1);
+                                                        } else {
+                                                            user = raw.split(" ")[0];
+                                                            text = raw;
                                                         }
                                                     }
                                                 }
                                                 
-                                                // Clean outputs
                                                 user = user.replace(/[\s:@]/g, "").trim();
                                                 text = text.trim();
                                                 
-                                                if (user && text && text.length >= 3) {
-                                                    var msgKey = user + ":" + text;
+                                                if (user && user.length >= 2) {
+                                                    var msgKey = user + ":" + (isGift ? ("GIFT_" + detectedGift) : text);
                                                     if (!processedMessages.has(msgKey)) {
                                                         processedMessages.add(msgKey);
-                                                        if (processedMessages.size > 500) {
-                                                            processedMessages.clear();
-                                                        }
+                                                        if (processedMessages.size > 500) processedMessages.clear();
                                                         
-                                                        // Log and trigger Kotlin callback
-                                                        TikTokBridge.sendLog("✔ COMENTARIO LEÍDO -> @" + user + ": " + text);
-                                                        TikTokBridge.sendComment(user, text);
+                                                        if (isGift) {
+                                                            TikTokBridge.sendLog("🎁 REGALO DETECTADO -> @" + user + " envió " + detectedGift + " (" + tokens + " Tokens)");
+                                                            TikTokBridge.sendGift(user, detectedGift, tokens);
+                                                        } else if (text.length >= 3) {
+                                                            TikTokBridge.sendLog("✔ COMENTARIO LEÍDO -> @" + user + ": " + text);
+                                                            TikTokBridge.sendComment(user, text);
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     } catch(e) {
-                                        TikTokBridge.sendLog("Error en scraper JS: " + e.toString());
+                                        // Ignore transient DOM parsing errors
                                     }
                                 }, 1000);
                             })();

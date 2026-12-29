@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -229,14 +230,23 @@ fun MysticOracleVisualizer(
             drawPath(path = streamPathRight, color = secondaryColor.copy(alpha=0.4f), style = Stroke(width = 2.dp.toPx()))
         }
 
-        // 2. Main Character Portrait with Real Speaking Mouth Overlay
-        val levitationOffset = sin(magicPhase * 2f).toFloat() * 10f
+        // 2. Main Character Portrait with Real Speaking Mouth Overlay and Ultra 3D/4D Floating Tilts
+        val levitationOffset = sin(magicPhase * 2f).toFloat() * 12f
+        val rotationXOffset = sin(magicPhase) * 10f * (if (isOracleTalking) 1.4f else 1.0f)
+        val rotationYOffset = cos(magicPhase * 1.3f) * 12f * (if (isOracleTalking) 1.4f else 1.0f)
+        val scalePulse = scale * (1f + sin(magicPhase * 4f) * 0.015f)
+
         Box(
             modifier = Modifier
                 .fillMaxHeight(0.65f)
                 .aspectRatio(1f)
                 .offset(y = levitationOffset.dp)
-                .scale(scale),
+                .scale(scalePulse)
+                .graphicsLayer {
+                    rotationX = rotationXOffset
+                    rotationY = rotationYOffset
+                    cameraDistance = 12f * density
+                },
             contentAlignment = Alignment.Center
         ) {
             Image(

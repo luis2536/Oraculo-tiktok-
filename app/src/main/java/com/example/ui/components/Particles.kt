@@ -3,7 +3,9 @@ package com.example.ui.components
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -11,97 +13,86 @@ import androidx.compose.ui.graphics.StrokeCap
 import kotlin.math.hypot
 import kotlin.random.Random
 
-data class Particle(
+private class StarParticle(
     var x: Float,
     var y: Float,
-    var radius: Float,
-    var vx: Float,
-    var vy: Float,
-    var alpha: Float,
-    var color: Color
+    val radius: Float,
+    val vx: Float,
+    val vy: Float,
+    val alpha: Float,
+    val colorSlot: Int
 )
 
 @Composable
 fun ParticleBackground(
     modifier: Modifier = Modifier,
-    particleCount: Int = 45,
-    colors: List<Color> = listOf(Color(0xFF00E676), Color(0xFF00B0FF), Color(0xFFA855F7))
+    particleCount: Int = 38,
+    colors: List<Color> = listOf(Color(0xFFA855F7), Color(0xFF22D3EE), Color(0xFFFBBF24))
 ) {
-    val particles = remember {
+    val particles = remember(particleCount) {
         List(particleCount) {
-            Particle(
+            StarParticle(
                 x = Random.nextFloat(),
                 y = Random.nextFloat(),
-                radius = Random.nextFloat() * 4f + 1f,
-                vx = (Random.nextFloat() - 0.5f) * 0.0015f,
-                vy = (Random.nextFloat() - 0.5f) * 0.0015f,
-                alpha = Random.nextFloat() * 0.6f + 0.2f,
-                color = colors[Random.nextInt(colors.size)]
+                radius = Random.nextFloat() * 3.2f + 1.1f,
+                vx = (Random.nextFloat() - 0.5f) * 0.0012f,
+                vy = (Random.nextFloat() - 0.5f) * 0.0012f,
+                alpha = Random.nextFloat() * 0.5f + 0.18f,
+                colorSlot = Random.nextInt(3)
             )
         }
     }
 
     val infiniteTransition = rememberInfiniteTransition(label = "particles")
-    val time by infiniteTransition.animateFloat(
+    val tick by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(10000, easing = LinearEasing),
+            animation = tween(12000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
-        ), label = "time"
+        ),
+        label = "tick"
     )
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val width = size.width
         val height = size.height
-        val connectDistance = width * 0.15f // Distance to draw connection lines
-
-        time.hashCode() // trigger recomposition
+        val connectDistance = width * 0.17f
+        val safeTick = tick // keeps frame clock active
 
         particles.forEach { p ->
-            p.x += p.vx
-            p.y += p.vy
-
-            if (p.x < 0) p.x = 1f
-            if (p.x > 1) p.x = 0f
-            if (p.y < 0) p.y = 1f
-            if (p.y > 1) p.y = 0f
+            p.x = (p.x + p.vx + 1f) % 1f
+            p.y = (p.y + p.vy + 1f) % 1f
         }
 
-        // Draw connections
         for (i in particles.indices) {
+            val p1 = particles[i]
+            val x1 = p1.x * width
+            val y1 = p1.y * height
             for (j in i + 1 until particles.size) {
-                val p1 = particles[i]
                 val p2 = particles[j]
-                val dx = (p1.x - p2.x) * width
-                val dy = (p1.y - p2.y) * height
-                val distance = hypot(dx.toDouble(), dy.toDouble()).toFloat()
-
+                val x2 = p2.x * width
+                val y2 = p2.y * height
+                val distance = hypot(x1 - x2, y1 - y2)
                 if (distance < connectDistance) {
-                    val opacity = (1f - (distance / connectDistance)) * 0.3f
+                    val opacity = (1f - distance / connectDistance) * 0.22f
+                    val lineColor = colors.getOrElse(p1.colorSlot) { Color.White }
                     drawLine(
-                        color = Color.White.copy(alpha = opacity),
-                        start = Offset(p1.x * width, p1.y * height),
-                        end = Offset(p2.x * width, p2.y * height),
-                        strokeWidth = 1.5f,
+                        color = lineColor.copy(alpha = opacity),
+                        start = Offset(x1, y1),
+                        end = Offset(x2, y2),
+                        strokeWidth = 1.2f,
                         cap = StrokeCap.Round
                     )
                 }
             }
         }
 
-        // Draw particles with outer glow
         particles.forEach { p ->
-            drawCircle(
-                color = p.color.copy(alpha = p.alpha * 0.3f),
-                radius = p.radius * 2.5f,
-                center = Offset(p.x * width, p.y * height)
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = p.alpha),
-                radius = p.radius,
-                center = Offset(p.x * width, p.y * height)
-            )
+            val c = colors.getOrElse(p.colorSlot) { Color.White }
+            val center = Offset(p.x * width, p.y * height)
+            drawCircle(color = c.copy(alpha = p.alpha * 0.35f), radius = p.radius * 2.8f, center = center)
+            drawCircle(color = Color.White.copy(alpha = p.alpha + (safeTick * 0f)), radius = p.radius, center = center)
         }
     }
 }

@@ -1,0 +1,14 @@
+[package]
+name = "cyber_oracle_engine"
+version = "1.0.0"
+edition = "2021"
+description = "Local-First async Rust WebSocket relay & VIP queue engine for Cyber-Oráculo (Termux / Linux / Desktop)"
+
+[dependencies]
+axum = { version = "0.7", features = ["ws"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-util = "0.3"
+tracing = "0.1"
+tracing-subscriber = "0.3"
